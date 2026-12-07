@@ -18,6 +18,12 @@ jobs:
       - name: Compile the CQ baseline and PS6 on this runner
         if: inputs.pair == 'build'
         run: python3 fetch.py && python3 -u run-metal.py --browser-pair
+      - uses: actions/upload-artifact@v4
+        if: inputs.pair == 'build'
+        with:
+          name: browser-libs
+          path: browser-libs/
+          retention-days: 3
       - name: Await the matching pair of renderer libraries
         if: inputs.pair != '' && inputs.pair != 'build'
         env:
@@ -33,7 +39,8 @@ jobs:
           path: browser-libs
       - name: Set up test runtime
         run: |
-          python=$(command -v python3.12 || command -v python3.13 || command -v python3)
+          python=$(command -v python3.11 || ls "$RUNNER_TOOL_CACHE"/Python/3.11.*/arm64/bin/python3.11 | tail -1)
+          "$python" -c 'import asyncore, sys; assert sys.version_info[:2] == (3, 11)'
           "$python" -m venv "$RUNNER_TEMP/telemetry"
           "$RUNNER_TEMP/telemetry/bin/pip" install --only-binary=:all: psutil pillow requests websocket-client websockets six protobuf pyobjc-framework-Quartz pyobjc-framework-Cocoa packaging beautifulsoup4 perfetto pyfakefs parameterized mock pexpect
       - name: Run Telemetry
