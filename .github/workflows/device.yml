@@ -1,0 +1,17 @@
+name: Check hosted Mac Metal capabilities
+on:
+  push:
+    paths: ['device.swift', '.github/workflows/device.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capabilities:
+    strategy:
+      matrix:
+        os: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: sysctl -n hw.model && uname -m && swift device.swift
