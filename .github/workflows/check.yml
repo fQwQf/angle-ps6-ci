@@ -1,5 +1,8 @@
 name: ANGLE PS6 independent checks
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths: ['fetch.py', 'metal.swift', 'compile-metal.sh', 'browser.mjs', 'windows.py', '.github/workflows/check.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

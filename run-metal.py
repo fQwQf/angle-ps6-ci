@@ -2,6 +2,8 @@
 from pathlib import Path
 import os
 import re
+import sys
+import shutil
 import subprocess
 import urllib.request
 import zipfile
@@ -34,10 +36,21 @@ gn.parent.mkdir(parents=True, exist_ok=True)
 with zipfile.ZipFile(archive) as z:
     gn.write_bytes(z.read("gn"))
 gn.chmod(0o755)
+python = Path("third_party/cpython3/host/bin/python3")
+python.parent.mkdir(parents=True, exist_ok=True)
+python.symlink_to(sys.executable)
 Path("build/config/gclient_args.gni").touch()
+# Chromium normally provides llvm-prefixed tools; use the runner's Xcode tools.
+bin_dir = Path("out/ci-tools/bin").absolute()
+bin_dir.mkdir(parents=True, exist_ok=True)
+for name, xcode_name in [("clang", "clang"), ("clang++", "clang++"),
+                         ("llvm-strip", "strip"), ("llvm-install-name-tool", "install_name_tool")]:
+    target = subprocess.check_output(["xcrun", "--find", xcode_name], text=True).strip()
+    (bin_dir / name).symlink_to(target)
+
 out = Path("out/focused")
 out.mkdir(parents=True, exist_ok=True)
-toolchain = subprocess.check_output(["xcrun", "--find", "clang"], text=True).strip()
+
 args = """
 is_debug=false
 symbol_level=0
@@ -52,7 +65,9 @@ treat_warnings_as_errors=false
 enable_rust=false
 enable_rust_cxx=false
 angle_build_tests=true
-angle_build_perftests=false
+build_angle_perftests=false
+enable_dsyms=false
+use_thin_lto=false
 build_angle_deqp_tests=false
 angle_enable_metal=true
 angle_enable_gl=false
@@ -65,11 +80,12 @@ angle_enable_perfetto=false
 angle_has_histograms=false
 angle_assert_always_on=true
 """
-(out / "args.gn").write_text(args + f'clang_base_path="{Path(toolchain).parents[1]}"\n')
+(out / "args.gn").write_text(args + f'clang_base_path="{bin_dir.parent}"\n')
 # Build the original test implementations in a smaller executable.
 Path("src/tests/angle_end2end_tests.gni").write_text("""
 angle_end2end_tests_sources = [
   "test_utils/ANGLETest.cpp",
+  "egl_tests/EGLContextCompatibilityTest.cpp",
   "test_utils/system_info_util.cpp",
   "gl_tests/DrawBaseVertexBaseInstanceTest.cpp",
 ]
