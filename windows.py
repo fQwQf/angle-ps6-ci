@@ -21,7 +21,7 @@ subprocess.run([
     "/Iinclude", "/Isrc", "/I.", "/Isrc/common/base", "/Isrc/common/third_party/xxhash",
     "/I" + str(gtest), "/I" + str(gtest / "include"),
     str(gtest / "src/gtest-all.cc"), str(gtest / "src/gtest_main.cc"),
-    "src/common/system_utils.cpp", "src/common/system_utils_win32.cpp", "focused_test.cpp",
+    "src/common/system_utils.cpp", "src/common/system_utils_win.cpp", "src/common/system_utils_win32.cpp", "focused_test.cpp",
     "/Fefocused.exe", "/link", "/OPT:REF", "/INCREMENTAL:NO"], check=True)
 for run in range(10):
     print(f"Independent process {run + 1}/10", flush=True)

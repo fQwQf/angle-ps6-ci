@@ -1,0 +1,93 @@
+"""Build and run the PS6 regressions against the native Metal backend."""
+from pathlib import Path
+import os
+import re
+import subprocess
+import urllib.request
+import zipfile
+from fetch import PS6
+
+os.chdir("angle")
+def run(*args, **kwargs):
+    return subprocess.run(args, check=True, **kwargs)
+
+# Only source modules and the GN build generator. Xcode and ninja are preinstalled.
+modules = [
+    "build", "buildtools", "testing", "tools/clang", "third_party/abseil-cpp",
+    "third_party/astc-encoder/src", "third_party/catapult", "third_party/googletest/src",
+    "third_party/jsoncpp", "third_party/libpng/src", "third_party/rapidjson/src",
+    "third_party/re2/src", "third_party/spirv-headers/src", "third_party/spirv-tools/src",
+    "third_party/zlib"
+]
+run("git", "submodule", "update", "--init", "--depth=1", "--jobs=4", "--", *modules)
+dest = "third_party/jsoncpp/source"
+run("git", "init", "-q", dest)
+run("git", "-C", dest, "fetch", "--depth=1",
+    "https://chromium.googlesource.com/external/github.com/open-source-parsers/jsoncpp",
+    "42e892d96e47b1f6e29844cc705e148ec4856448")
+run("git", "-C", dest, "checkout", "-q", "FETCH_HEAD")
+gn_rev = "0035961837fbcfe875d855744b3eda4fd2eefb43"
+url = "https://chrome-infra-packages.appspot.com/dl/gn/gn/mac-amd64/+/git_revision:" + gn_rev
+archive, _ = urllib.request.urlretrieve(url)
+gn = Path("buildtools/mac/gn").absolute()
+gn.parent.mkdir(parents=True, exist_ok=True)
+with zipfile.ZipFile(archive) as z:
+    gn.write_bytes(z.read("gn"))
+gn.chmod(0o755)
+Path("build/config/gclient_args.gni").touch()
+out = Path("out/focused")
+out.mkdir(parents=True, exist_ok=True)
+toolchain = subprocess.check_output(["xcrun", "--find", "clang"], text=True).strip()
+args = """
+is_debug=false
+symbol_level=0
+is_component_build=false
+clang_use_chrome_plugins=false
+use_system_xcode=true
+use_custom_libcxx=false
+use_siso=false
+use_remoteexec=false
+use_lld=false
+treat_warnings_as_errors=false
+enable_rust=false
+enable_rust_cxx=false
+angle_build_tests=true
+angle_build_perftests=false
+build_angle_deqp_tests=false
+angle_enable_metal=true
+angle_enable_gl=false
+angle_enable_vulkan=false
+angle_build_vulkan_system_info=false
+angle_enable_vulkan_system_info=false
+angle_enable_wgpu=false
+angle_enable_swiftshader=false
+angle_enable_perfetto=false
+angle_has_histograms=false
+angle_assert_always_on=true
+"""
+(out / "args.gn").write_text(args + f'clang_base_path="{Path(toolchain).parents[1]}"\n')
+# Build the original test implementations in a smaller executable.
+Path("src/tests/angle_end2end_tests.gni").write_text("""
+angle_end2end_tests_sources = [
+  "test_utils/ANGLETest.cpp",
+  "test_utils/system_info_util.cpp",
+  "gl_tests/DrawBaseVertexBaseInstanceTest.cpp",
+]
+angle_end2end_tests_mac_sources = []
+angle_end2end_tests_ios_sources = []
+angle_end2end_tests_win_sources = []
+""")
+run(str(gn), "gen", str(out))
+run("ninja", "-C", str(out), "-j4", "angle_end2end_tests")
+def tests(version, suite, expected):
+    cmd = [str(out / "angle_end2end_tests"),
+           "--use-config=" + version + "_Metal_AlwaysEnableEmulatedMultidrawExtensions",
+           "--gtest_filter=" + suite + ".*", "--gtest_color=no"]
+    result = subprocess.run(cmd, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, timeout=180)
+    print(result.stdout, flush=True)
+    result.check_returncode()
+    if len(re.findall(r"^\[       OK \]", result.stdout, re.M)) != expected:
+        raise RuntimeError(f"Expected {expected} actual passes for {suite}")
+tests("ES2", "DrawBaseVertexClientArraysTest", 5)
+tests("ES3", "DrawBaseVertexClientArraysTestES3", 1)

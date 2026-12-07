@@ -39,9 +39,11 @@ try {
       return msg.result;
     } finally {pending.delete(id);}
   }
+  await call('Page.enable');
+  await call('Runtime.enable');
   for (let i=0; i<10; i++) {
-    const {identifier} = await call('Page.addScriptToEvaluateOnNewDocument', {source:'window.ciProbe = ' + i});
-    await call('Page.navigate', {url:'data:text/html,<title>probe' + i + '</title>'});
+    const {identifier} = await call('Page.addScriptToEvaluateOnNewDocument', {source:'globalThis.ciProbe = ' + i});
+    await call('Page.navigate', {url:'data:text/html;charset=utf-8,' + encodeURIComponent('<title>probe' + i + '</title>')});
     let loaded = false;
     for (let j=0; j<50; j++) {
       const r = await call('Runtime.evaluate',{expression:'window.ciProbe'});
