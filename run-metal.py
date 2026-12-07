@@ -7,7 +7,6 @@ import shutil
 import subprocess
 import urllib.request
 import zipfile
-from fetch import PS6
 
 os.chdir("angle")
 def run(*args, **kwargs):
@@ -55,9 +54,45 @@ checkout_extra_traces = false
 bin_dir = Path("out/ci-tools/bin").absolute()
 bin_dir.mkdir(parents=True, exist_ok=True)
 for name, xcode_name in [("clang", "clang"), ("clang++", "clang++"),
-                         ("llvm-strip", "strip"), ("llvm-install-name-tool", "install_name_tool")]:
+                         ("llvm-ar", "ar"), ("llvm-strip", "strip"), ("llvm-install-name-tool", "install_name_tool")]:
     target = subprocess.check_output(["xcrun", "--find", xcode_name], text=True).strip()
     (bin_dir / name).symlink_to(target)
+
+# The pinned Chromium configuration names the compiler-rt directory by its own
+# Clang milestone. Use the resource directory reported by the compiler we run.
+resource = Path(subprocess.check_output(["xcrun", "clang", "-print-resource-dir"],
+                                        text=True).strip())
+assert (resource / "lib/darwin/libclang_rt.osx.a").is_file(), resource
+runtime = bin_dir.parent / "lib/clang/24"
+runtime.parent.mkdir(parents=True, exist_ok=True)
+runtime.symlink_to(resource, target_is_directory=True)
+
+# Probe optional compiler tuning switches from Chromium against Xcode. Change
+# only switches it rejects, in the disposable checkout's build configuration.
+compiler_config = Path("build/config/compiler/BUILD.gn")
+config = compiler_config.read_text()
+for flags in [
+    ["-fno-lifetime-dse"], ["-gsimple-template-names"],
+    ["-mllvm", "-instcombine-lower-dbg-declare=0"],
+    ["-mllvm", "-split-threshold-for-reg-with-hint=0"],
+]:
+    probe = subprocess.run(["xcrun", "clang++", "-Werror", *flags, "-x", "c++",
+                            "-c", "/dev/null", "-o", os.devnull], capture_output=True)
+    if probe.returncode:
+        needle = r",\s*".join(re.escape('"' + f + '"') for f in flags)
+        config = re.sub(needle + r",?", "", config)
+        print("Xcode does not support", flags, flush=True)
+compiler_config.write_text(config)
+
+# ANGLE ships embedded shader source for systems without an offline Metal
+# compiler. Select that upstream path if the runner lacks the optional component.
+if subprocess.run(["xcrun", "metal", "--version"], capture_output=True).returncode:
+    shader_config = Path("src/libANGLE/renderer/metal/metal_backend.gni")
+    setting = "metal_internal_shader_compilation_supported =\n    angle_has_build &&"
+    content = shader_config.read_text()
+    assert setting in content
+    shader_config.write_text(content.replace(setting, setting.replace("angle_has_build", "false")))
+    print("Using ANGLE's runtime-compiled internal Metal shaders", flush=True)
 
 out = Path("out/focused")
 out.mkdir(parents=True, exist_ok=True)
