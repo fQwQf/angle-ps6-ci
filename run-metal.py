@@ -54,7 +54,8 @@ checkout_extra_traces = false
 bin_dir = Path("out/ci-tools/bin").absolute()
 bin_dir.mkdir(parents=True, exist_ok=True)
 for name, xcode_name in [("clang", "clang"), ("clang++", "clang++"),
-                         ("llvm-ar", "ar"), ("llvm-strip", "strip"), ("llvm-install-name-tool", "install_name_tool")]:
+                         ("llvm-ar", "ar"), ("llvm-otool", "otool"), ("llvm-nm", "nm"),
+                         ("llvm-strip", "strip"), ("llvm-install-name-tool", "install_name_tool")]:
     target = subprocess.check_output(["xcrun", "--find", xcode_name], text=True).strip()
     tool = bin_dir / name
     if name in {"clang", "clang++"}:
@@ -121,6 +122,7 @@ symbol_level=0
 is_component_build=false
 clang_use_chrome_plugins=false
 use_system_xcode=true
+mac_deployment_target="15.0"
 use_custom_libcxx=false
 use_siso=false
 use_remoteexec=false
@@ -168,5 +170,12 @@ def tests(version, suite, expected):
     result.check_returncode()
     if len(re.findall(r"^\[       OK \]", result.stdout, re.M)) != expected:
         raise RuntimeError(f"Expected {expected} actual passes for {suite}")
-tests("ES2", "DrawBaseVertexClientArraysTest", 5)
-tests("ES3", "DrawBaseVertexClientArraysTestES3", 1)
+errors = []
+for case in [("ES2", "DrawBaseVertexClientArraysTest", 5),
+             ("ES3", "DrawBaseVertexClientArraysTestES3", 1)]:
+    try:
+        tests(*case)
+    except (RuntimeError, subprocess.SubprocessError) as error:
+        errors.append(f"{case[1]}: {error}")
+if errors:
+    raise SystemExit("\n".join(errors))
