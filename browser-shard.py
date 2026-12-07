@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -150,7 +151,9 @@ def observe(stop, seen, log, label):
 def shard(label):
     hashes = install(label)
     log = REPORT / (label + ".log")
-    result = REPORT / (label + ".json")
+    arm_dir = REPORT / label
+    arm_dir.mkdir()
+    result = arm_dir / "output.json"
     env = os.environ | {"GTEST_SHARD_INDEX": "0", "GTEST_TOTAL_SHARDS": "20", "PYTHONUNBUFFERED": "1"}
     cmd = [sys.executable, "../../testing/scripts/run_gpu_integration_test_as_googletest.py",
            "../../content/test/gpu/run_gpu_integration_test.py", "--chromium-output-directory=./.",
@@ -168,7 +171,14 @@ def shard(label):
     print(label, cmd, flush=True)
     try:
         with log.open("w") as f:
-            proc = subprocess.run(cmd, cwd=OUT, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=1800)
+            with subprocess.Popen(cmd, cwd=OUT, stdout=f, stderr=subprocess.STDOUT,
+                                  env=env, start_new_session=True) as proc:
+                try:
+                    proc.wait(timeout=1800)
+                except subprocess.TimeoutExpired:
+                    print(f"{label} exceeded the shard time budget", flush=True)
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait()
     finally:
         stop.set()
         thread.join(6)

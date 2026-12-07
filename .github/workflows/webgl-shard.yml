@@ -5,6 +5,10 @@ on:
       pair:
         description: Use build to compile both renderers here, a prior library run ID, or empty for stock
         required: false
+      reverse:
+        description: Run PS6 first on a fresh runner
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -24,12 +28,6 @@ jobs:
           name: browser-libs
           path: browser-libs/
           retention-days: 3
-      - name: Await the matching pair of renderer libraries
-        if: inputs.pair != '' && inputs.pair != 'build'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.pair }}
-        run: gh run watch "$RUN_ID" --exit-status --interval 30
       - if: inputs.pair != '' && inputs.pair != 'build'
         uses: actions/download-artifact@v4
         with:
@@ -46,8 +44,11 @@ jobs:
       - name: Run Telemetry
         env:
           PAIR: ${{ inputs.pair }}
+          REVERSE: ${{ inputs.reverse }}
         run: |
-          if test -n "$PAIR"; then
+          if test -n "$PAIR" && test "$REVERSE" = true; then
+            "$RUNNER_TEMP/telemetry/bin/python" -u browser-shard.py ps6 control
+          elif test -n "$PAIR"; then
             "$RUNNER_TEMP/telemetry/bin/python" -u browser-shard.py control ps6
           else
             "$RUNNER_TEMP/telemetry/bin/python" -u browser-shard.py stock
