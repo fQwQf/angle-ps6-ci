@@ -22,6 +22,12 @@ CATAPULT = "6a342b1dcaad6ca32fd67d642fe68600a1e85969"
 WEBGL = "714857a28445e8f5d8d6ae1c78498578009534d8"
 # Nearest published ARM64 snapshot to Chromium commit position 1748995.
 SNAPSHOT = "https://storage.googleapis.com/chromium-browser-snapshots/Mac_Arm/1748993"
+# The December snapshot contains Chromium's companion change for the new
+# primitive-restart behavior. Pin its browser, test source, and Catapult together.
+if os.environ.get("DECEMBER_CHROME") == "true":
+    CHROMIUM = "14cd8afe19f86c02af7de29fa58f13e5b1931c69"
+    CATAPULT = "1d40c39baeae6a3d3dc2b52e9e9124120b2be458"
+    SNAPSHOT = "https://storage.googleapis.com/chromium-browser-snapshots/Mac_Arm/1764456"
 SHARD_DIGEST = "dc083483be9a8cc4dfbdf8717a26f66dff22a1d7729bff67adb65705f459d304"
 TARGET = "WebglExtension_WEBGL_multi_draw"
 FLAGS = ("--enable-logging=stderr --js-flags=--expose-gc --use-cmd-decoder=passthrough "

@@ -13,6 +13,10 @@ on:
       pair:
         description: Use build to compile both renderers here, a prior library run ID, or empty for stock
         required: false
+      december_chrome:
+        description: Use the December browser with its matching Telemetry and expectations
+        type: boolean
+        default: false
       reverse:
         description: Run PS6 first on a fresh runner
         type: boolean
@@ -53,6 +57,7 @@ jobs:
           "$RUNNER_TEMP/telemetry/bin/pip" install --only-binary=:all: psutil pillow requests websocket-client websockets six protobuf pyobjc-framework-Quartz pyobjc-framework-Cocoa packaging beautifulsoup4 perfetto pyfakefs parameterized mock pexpect
       - name: Run Telemetry
         env:
+          DECEMBER_CHROME: ${{ inputs.december_chrome }}
           PAIR: ${{ inputs.pair }}
           REVERSE: ${{ inputs.reverse }}
         run: |
