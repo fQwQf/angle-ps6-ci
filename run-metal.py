@@ -3,7 +3,7 @@ from pathlib import Path
 import os
 import re
 import sys
-import shutil
+import shlex
 import subprocess
 import urllib.request
 import zipfile
@@ -56,7 +56,14 @@ bin_dir.mkdir(parents=True, exist_ok=True)
 for name, xcode_name in [("clang", "clang"), ("clang++", "clang++"),
                          ("llvm-ar", "ar"), ("llvm-strip", "strip"), ("llvm-install-name-tool", "install_name_tool")]:
     target = subprocess.check_output(["xcrun", "--find", xcode_name], text=True).strip()
-    (bin_dir / name).symlink_to(target)
+    tool = bin_dir / name
+    if name in {"clang", "clang++"}:
+        # Chromium passes -no-canonical-prefixes. Invoking clang via a symlink
+        # would then hide Xcode's builtin C headers (including stdarg.h).
+        tool.write_text("#!/bin/sh\nexec " + shlex.quote(target) + ' "$@"\n')
+        tool.chmod(0o755)
+    else:
+        tool.symlink_to(target)
 
 # The pinned Chromium configuration names the compiler-rt directory by its own
 # Clang milestone. Use the resource directory reported by the compiler we run.
@@ -150,7 +157,7 @@ angle_end2end_tests_ios_sources = []
 angle_end2end_tests_win_sources = []
 """)
 run(str(gn), "gen", str(out), "--root-target=//src/tests:angle_end2end_tests")
-run("ninja", "-C", str(out), "-j4", "angle_end2end_tests")
+run("ninja", "-C", str(out), "-j4", "-k", "12", "angle_end2end_tests")
 def tests(version, suite, expected):
     cmd = [str(out / "angle_end2end_tests"),
            "--use-config=" + version + "_Metal_AlwaysEnableEmulatedMultidrawExtensions",
