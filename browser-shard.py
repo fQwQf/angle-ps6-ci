@@ -79,11 +79,13 @@ def prepare():
     print((REPORT / "snapshot-revisions.json").read_text(), flush=True)
 
 def dylibs():
-    libs = list((OUT / "Chromium.app").glob("Contents/Frameworks/*.framework/Versions/*/Libraries/libGLESv2.dylib"))
-    return next(lib.resolve().parent for lib in libs)
+    return (OUT / "Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/Current/Libraries").resolve(strict=True)
 
 def install(label):
     folder = dylibs()
+    if label == "stock":
+        print("Running the snapshot with its statically linked ANGLE", flush=True)
+        return {}
     expected = {}
     for name in ("libGLESv2.dylib", "libEGL.dylib"):
         dest = folder / name
@@ -126,7 +128,7 @@ def shard(label):
            "--isolated-script-test-output=" + str(result),
            "--isolated-script-test-perf-output=" + str(REPORT / (label + "-perf.json")),
            "webgl2_conformance", "--show-stdout", "--browser=release", "--passthrough", "-v", "--stable-jobs",
-           "--extra-browser-args=" + FLAGS, "--enforce-browser-version", "--enable-metal-debug-layers",
+           "--extra-browser-args=" + FLAGS + (" --use-dynamic-angle" if label != "stock" else ""), "--enforce-browser-version", "--enable-metal-debug-layers",
            "--webgl-conformance-version=2.0.1",
            "--read-abbreviated-json-results-from=../../content/test/data/gpu/webgl2_conformance_mac_runtimes.json",
            "--jobs=2"]
@@ -151,7 +153,7 @@ def shard(label):
     print(label, {k:v for k,v in summary.items() if k not in ("mapped", "outcomes")}, "GPU PIDs", list(seen), flush=True)
     if not tests or proc.returncode:
         print(lines[-5500:], flush=True)
-    return bool(seen and digest == SHARD_DIGEST and tests.get(TARGET) == "passed" and not proc.returncode)
+    return bool((label == "stock" or seen) and digest == SHARD_DIGEST and tests.get(TARGET) == "passed" and not proc.returncode)
 
 if __name__ == "__main__":
     prepare()
