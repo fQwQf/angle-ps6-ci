@@ -160,6 +160,14 @@ angle_end2end_tests_mac_sources = []
 angle_end2end_tests_ios_sources = []
 angle_end2end_tests_win_sources = []
 """)
+# IORegistry on the hosted ARM Mac omits PCI GPU records. The upstream test
+# fixture calls GetDualGPUInfo even after a failed lookup. That helper requires
+# a nonempty vector. Omit only dual-GPU classification when there are no records.
+fixture = Path("src/tests/test_utils/angle_test_instantiate.cpp")
+content = fixture.read_text()
+guard = "if (IsMac())\n        {\n            GetDualGPUInfo(sSystemInfo);"
+assert content.count(guard) == 1
+fixture.write_text(content.replace(guard, guard.replace("IsMac()", "IsMac() && !sSystemInfo->gpus.empty()")))
 run(str(gn), "gen", str(out), "--root-target=//src/tests:angle_end2end_tests")
 run("ninja", "-C", str(out), "-j4", "-k", "12", "angle_end2end_tests")
 def tests(version, suite, expected):
