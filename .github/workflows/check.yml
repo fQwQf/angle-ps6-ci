@@ -1,0 +1,30 @@
+name: ANGLE PS6 independent checks
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  metal:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Fetch the public patch and its parent
+        run: python3 fetch.py
+      - name: Check physical Metal device availability
+        run: swift metal.swift
+      - name: Compile changed Metal translation units on both revisions
+        run: bash compile-metal.sh
+      - name: Exercise browser navigation and WebGL extension discovery
+        if: always()
+        run: node browser.mjs
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: python fetch.py
+      - name: Run upstream page protection test with the Windows implementation
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          python windows.py
