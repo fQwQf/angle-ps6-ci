@@ -1,0 +1,14 @@
+name: Verify the Chromium shard test inventory
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/typ"
+          "$RUNNER_TEMP/typ/bin/pip" install --only-binary=:all: psutil pillow requests websocket-client websockets six protobuf packaging beautifulsoup4 perfetto pyfakefs parameterized mock
+          "$RUNNER_TEMP/typ/bin/python" -u browser-shard.py --inventory

@@ -48,9 +48,9 @@ def browser():
     run("unzip", "-q", "browser.zip")
     return ROOT / "chrome-mac/Chromium.app"
 
-def prepare():
+def prepare(inventory=False):
     with concurrent.futures.ThreadPoolExecutor() as pool:
-        chrome = pool.submit(browser)
+        chrome = None if inventory else pool.submit(browser)
         catapult = pool.submit(checkout, ROOT / "catapult-src", "https://chromium.googlesource.com/catapult",
                                CATAPULT, ["common", "dependency_manager", "devil", "systrace",
                                           "tracing", "third_party", "telemetry"])
@@ -72,12 +72,14 @@ def prepare():
             if p.is_dir():
                 p.rmdir()
             (ROOT / dirname).rename(p)
-        app = chrome.result()
+        app = chrome.result() if chrome else None
     # The CQ test isolate excludes unit tests for GPU developer tools.
     # A full source checkout would make typ discover those unrelated suites.
     for unit in (SRC / "content/test/gpu").rglob("*_unittest.py"):
         unit.unlink()
     OUT.mkdir(parents=True, exist_ok=True)
+    if inventory:
+        return
     app.rename(OUT / "Chromium.app")
     run("xattr", "-cr", str(OUT / "Chromium.app"))
     print((REPORT / "snapshot-revisions.json").read_text(), flush=True)
@@ -183,6 +185,18 @@ def shard(label):
     return bool((label == "stock" or seen) and digest == SHARD_DIGEST and tests.get(TARGET) == "passed" and not proc.returncode)
 
 if __name__ == "__main__":
-    prepare()
+    inventory = sys.argv[1:] == ["--inventory"]
+    prepare(inventory)
+    if inventory:
+        names = subprocess.check_output([
+            sys.executable, "../../content/test/gpu/run_gpu_integration_test.py", "webgl2_conformance",
+            "--list-only", "--browser=release", "--passthrough", "--enable-metal-debug-layers", "--stable-jobs",
+            "--total-shards=20", "--shard-index=0", "--webgl-conformance-version=2.0.1",
+            "--read-abbreviated-json-results-from=../../content/test/data/gpu/webgl2_conformance_mac_runtimes.json",
+            "--jobs=2"], cwd=OUT, text=True).splitlines()
+        digest = hashlib.sha256("\n".join(sorted(names)).encode()).hexdigest()
+        print(f"Discovered {len(names)} names, SHA256 {digest}")
+        assert digest == SHARD_DIGEST and len(names) == 144 and TARGET in names
+        sys.exit(0)
     outcomes = [shard(label) for label in sys.argv[1:]]
     sys.exit(0 if outcomes and all(outcomes) else 1)
