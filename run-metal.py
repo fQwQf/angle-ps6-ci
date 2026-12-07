@@ -39,6 +39,8 @@ modules = [
     "third_party/re2/src", "third_party/spirv-headers/src", "third_party/spirv-tools/src",
     "third_party/zlib"
 ]
+if subprocess.check_output(["git", "ls-tree", "HEAD", "third_party/zstd/src"]):
+    modules.append("third_party/zstd/src")
 run("git", "submodule", "update", "--init", "--depth=1", "--jobs=4", "--", *modules)
 dest = "third_party/jsoncpp/source"
 run("git", "init", "-q", dest)
