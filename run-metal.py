@@ -1,6 +1,7 @@
 """Build and run the PS6 regressions against the native Metal backend."""
 from pathlib import Path
 import os
+import json
 import platform
 import re
 import sys
@@ -15,13 +16,20 @@ def run(*args, **kwargs):
     return subprocess.run(args, check=True, **kwargs)
 
 browser_pair = "--browser-pair" in sys.argv
-if browser_pair:
-    cq_angle = "551e4a3c4a31ae6dadde5334efaf4fe4df27f2bf"
-    # The CQ applied this CL to a newer ANGLE checkout than its Gerrit parent.
+requested_base = os.environ.get("ANGLE_BASE", "")
+if requested_base and not re.fullmatch(r"[a-f0-9]{40}", requested_base):
+    raise ValueError("ANGLE_BASE must be a full upstream commit ID")
+if browser_pair or requested_base:
+    base = requested_base or "551e4a3c4a31ae6dadde5334efaf4fe4df27f2bf"
+    ps6 = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    full_patch = subprocess.check_output(["git", "diff", "--binary", "HEAD^", "HEAD"])
     renderer_patch = subprocess.check_output(["git", "diff", "--binary", "HEAD^", "HEAD", "--", "src/libANGLE"])
-    run("git", "fetch", "--quiet", "--depth=1", "https://chromium.googlesource.com/angle/angle", cq_angle)
-    run("git", "checkout", "--quiet", "--detach", cq_angle)
-    run("git", "apply", "--check", "-", input=renderer_patch)
+    run("git", "fetch", "--quiet", "--depth=1", "https://chromium.googlesource.com/angle/angle", base)
+    run("git", "checkout", "--quiet", "--detach", base)
+    run("git", "apply", "--check", "-", input=full_patch)
+    print(f"ANGLE baseline {base}, complete PS6 {ps6} applies cleanly", flush=True)
+    if not browser_pair:
+        run("git", "apply", "-", input=full_patch)
 
 # Only source modules and the GN build generator. Xcode and ninja are preinstalled.
 modules = [
@@ -38,9 +46,8 @@ run("git", "-C", dest, "fetch", "--depth=1",
     "https://chromium.googlesource.com/external/github.com/open-source-parsers/jsoncpp",
     "42e892d96e47b1f6e29844cc705e148ec4856448")
 run("git", "-C", dest, "checkout", "-q", "FETCH_HEAD")
-gn_rev = "0035961837fbcfe875d855744b3eda4fd2eefb43"
-if browser_pair:
-    gn_rev = "ddc6c4ae595393d43b38e62f2e2baa7661af716f"
+gn_rev = re.search(r"'package': 'gn/gn/mac-[^']+',\s*'version': 'git_revision:([a-f0-9]{40})'",
+                   Path("DEPS").read_text()).group(1)
 arch = {"x86_64": "amd64", "arm64": "arm64"}[platform.machine()]
 url = f"https://chrome-infra-packages.appspot.com/dl/gn/gn/mac-{arch}/+/git_revision:{gn_rev}"
 archive, _ = urllib.request.urlretrieve(url)
@@ -167,13 +174,14 @@ if browser_pair:
     run(str(gn), "gen", str(out), "--root-target=//:angle")
     for label in ["control", "ps6"]:
         if label == "ps6":
-            run("git", "apply", "-", input=renderer_patch)
+            run("git", "apply", "-", input=full_patch)
         run("ninja", "-C", str(out), "-j4", "libEGL.dylib", "libGLESv2.dylib")
         destination = Path("../browser-libs") / label
         destination.mkdir(parents=True, exist_ok=True)
         for lib in ["libEGL.dylib", "libGLESv2.dylib"]:
             shutil.copy2(out / lib, destination / lib)
             run("otool", "-L", str(destination / lib))
+    (Path("../browser-libs") / "revisions.json").write_text(json.dumps({"control": base, "ps6_patch": ps6}))
     sys.exit(0)
 
 # Build the original test implementations in a smaller executable.
@@ -183,6 +191,7 @@ angle_end2end_tests_sources = [
   "egl_tests/EGLContextCompatibilityTest.cpp",
   "test_utils/system_info_util.cpp",
   "gl_tests/DrawBaseVertexBaseInstanceTest.cpp",
+  "gl_tests/WebGLCompatibilityTest.cpp",
 ]
 angle_end2end_tests_mac_sources = []
 angle_end2end_tests_ios_sources = []
@@ -208,6 +217,46 @@ def tests(version, suite, expected):
     result.check_returncode()
     if len(re.findall(r"^\[       OK \]", result.stdout, re.M)) != expected:
         raise RuntimeError(f"Expected {expected} actual passes for {suite}")
+if requested_base:
+    evidence = Path("../native-results")
+    evidence.mkdir(exist_ok=True)
+    results = {}
+    for label in ("ps6", "control"):
+        if label == "control":
+            # Keep the same regression test code; remove only the PS6 renderer changes.
+            run("git", "apply", "--reverse", "-", input=renderer_patch)
+            run("ninja", "-C", str(out), "-j4", "angle_end2end_tests")
+        cases = [
+            ("OnlyPrimitiveRestartIndices", "ES3_Metal_AlwaysEnableEmulatedMultidrawExtensions",
+             "DrawBaseVertexClientArraysTestES3.OnlyPrimitiveRestartIndices", 1),
+            ("PrimitiveRestartAlwaysEnabled", "ES3_Metal",
+             "WebGL2CompatibilityTest.PrimitiveRestartAlwaysEnabled", 1),
+        ]
+        if label == "ps6":
+            cases.append(("ES2ClientArrays", "ES2_Metal_AlwaysEnableEmulatedMultidrawExtensions",
+                          "DrawBaseVertexClientArraysTest.*", 5))
+        results[label] = {}
+        for name, config_name, pattern, expected_count in cases:
+            cmd = [str(out / "angle_end2end_tests"), "--use-config=" + config_name,
+                   "--gtest_filter=" + pattern + "/" + config_name, "--gtest_color=no"]
+            try:
+                r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, timeout=180)
+                code, log = r.returncode, r.stdout
+            except subprocess.TimeoutExpired as error:
+                code, log = 124, (error.stdout or b"").decode(errors="replace")
+            (evidence / f"{label}-{name}.log").write_text(log)
+            ok = re.findall(r"^\[       OK \] (\S+)", log, re.M)
+            passed = code == 0 and len(ok) == expected_count
+            results[label][name] = {"exit": code, "passed": passed, "cases": ok}
+            print(label, name, log, flush=True)
+        (evidence / "results.json").write_text(json.dumps(
+            {"angle": base, "patch": ps6, "results": results}, indent=2))
+    # A failing control for the newly added PS6 regression is diagnostic. The
+    # existing upstream regression must pass on both arms.
+    sys.exit(0 if all(v["passed"] for v in results["ps6"].values()) and
+             results["control"]["PrimitiveRestartAlwaysEnabled"]["passed"] else 1)
+
 errors = []
 for case in [("ES2", "DrawBaseVertexClientArraysTest", 5),
              ("ES3", "DrawBaseVertexClientArraysTestES3", 1)]:

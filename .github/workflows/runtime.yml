@@ -3,6 +3,10 @@ on:
   push:
     paths: ['run-metal.py', '.github/workflows/runtime.yml', 'fetch.py']
   workflow_dispatch:
+    inputs:
+      angle_base:
+        description: Optional full upstream ANGLE commit to test with PS6
+        type: string
 permissions:
   contents: read
 jobs:
@@ -14,3 +18,11 @@ jobs:
       - run: swift device.swift
       - run: python3 fetch.py
       - run: python3 -u run-metal.py
+        env:
+          ANGLE_BASE: ${{ inputs.angle_base }}
+      - if: always() && inputs.angle_base != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-results
+          path: native-results/
+          retention-days: 7

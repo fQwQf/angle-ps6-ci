@@ -2,6 +2,9 @@ name: Replay Chromium WebGL2 Metal shard 0 of 20
 on:
   workflow_dispatch:
     inputs:
+      angle_base:
+        description: Optional full upstream ANGLE commit to test with PS6
+        type: string
       pair:
         description: Use build to compile both renderers here, a prior library run ID, or empty for stock
         required: false
@@ -21,6 +24,8 @@ jobs:
       - run: sw_vers && uname -m && swift device.swift
       - name: Compile the CQ baseline and PS6 on this runner
         if: inputs.pair == 'build'
+        env:
+          ANGLE_BASE: ${{ inputs.angle_base }}
         run: python3 fetch.py && python3 -u run-metal.py --browser-pair
       - uses: actions/upload-artifact@v4
         if: inputs.pair == 'build'
