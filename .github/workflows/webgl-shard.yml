@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       pair:
-        description: Matching browser-libs run ID (empty runs the stock snapshot)
+        description: Use build to compile both renderers here, a prior library run ID, or empty for stock
         required: false
 permissions:
   contents: read
@@ -11,17 +11,20 @@ permissions:
 jobs:
   replay:
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: sw_vers && uname -m && swift device.swift
+      - name: Compile the CQ baseline and PS6 on this runner
+        if: inputs.pair == 'build'
+        run: python3 fetch.py && python3 -u run-metal.py --browser-pair
       - name: Await the matching pair of renderer libraries
-        if: inputs.pair != ''
+        if: inputs.pair != '' && inputs.pair != 'build'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.pair }}
         run: gh run watch "$RUN_ID" --exit-status --interval 30
-      - if: inputs.pair != ''
+      - if: inputs.pair != '' && inputs.pair != 'build'
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -32,7 +35,7 @@ jobs:
         run: |
           python=$(command -v python3.12 || command -v python3.13 || command -v python3)
           "$python" -m venv "$RUNNER_TEMP/telemetry"
-          "$RUNNER_TEMP/telemetry/bin/pip" install --only-binary=:all: psutil pillow requests websocket-client websockets six protobuf pyobjc-framework-Quartz pyobjc-framework-Cocoa packaging beautifulsoup4 perfetto pyfakefs parameterized mock
+          "$RUNNER_TEMP/telemetry/bin/pip" install --only-binary=:all: psutil pillow requests websocket-client websockets six protobuf pyobjc-framework-Quartz pyobjc-framework-Cocoa packaging beautifulsoup4 perfetto pyfakefs parameterized mock pexpect
       - name: Run Telemetry
         env:
           PAIR: ${{ inputs.pair }}
