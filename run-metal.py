@@ -1,6 +1,7 @@
 """Build and run the PS6 regressions against the native Metal backend."""
 from pathlib import Path
 import os
+import platform
 import re
 import sys
 import shlex
@@ -28,7 +29,8 @@ run("git", "-C", dest, "fetch", "--depth=1",
     "42e892d96e47b1f6e29844cc705e148ec4856448")
 run("git", "-C", dest, "checkout", "-q", "FETCH_HEAD")
 gn_rev = "0035961837fbcfe875d855744b3eda4fd2eefb43"
-url = "https://chrome-infra-packages.appspot.com/dl/gn/gn/mac-amd64/+/git_revision:" + gn_rev
+arch = {"x86_64": "amd64", "arm64": "arm64"}[platform.machine()]
+url = f"https://chrome-infra-packages.appspot.com/dl/gn/gn/mac-{arch}/+/git_revision:{gn_rev}"
 archive, _ = urllib.request.urlretrieve(url)
 gn = Path("buildtools/mac/gn").absolute()
 gn.parent.mkdir(parents=True, exist_ok=True)
