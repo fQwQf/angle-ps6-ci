@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       pair:
-        description: Completed browser-libs run ID (empty runs the stock snapshot)
+        description: Matching browser-libs run ID (empty runs the stock snapshot)
         required: false
 permissions:
   contents: read
@@ -15,6 +15,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: sw_vers && uname -m && swift device.swift
+      - name: Await the matching pair of renderer libraries
+        if: inputs.pair != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.pair }}
+        run: gh run watch "$RUN_ID" --exit-status --interval 30
       - if: inputs.pair != ''
         uses: actions/download-artifact@v4
         with:
