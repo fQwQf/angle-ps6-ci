@@ -72,7 +72,7 @@ runtime.symlink_to(resource, target_is_directory=True)
 compiler_config = Path("build/config/compiler/BUILD.gn")
 config = compiler_config.read_text()
 for flags in [
-    ["-fno-lifetime-dse"], ["-gsimple-template-names"],
+    ["-fno-lifetime-dse"], ["-gsimple-template-names"], ["-fdiagnostics-show-inlining-chain"],
     ["-mllvm", "-instcombine-lower-dbg-declare=0"],
     ["-mllvm", "-split-threshold-for-reg-with-hint=0"],
 ]:
@@ -83,6 +83,17 @@ for flags in [
         config = re.sub(needle + r",?", "", config)
         print("Xcode does not support", flags, flush=True)
 compiler_config.write_text(config)
+
+# Older Apple Clang supports return-value trapping but cannot hide the
+# associated __has_feature flag. Keep -fsanitize and -fsanitize-trap enabled.
+probe = subprocess.run(["xcrun", "clang++", "-fsanitize-ignore-for-ubsan-feature=return",
+                        "-x", "c++", "-c", "/dev/null", "-o", os.devnull], capture_output=True)
+if probe.returncode:
+    sanitizer = Path("build/config/sanitizers/sanitizers.gni")
+    flag = '"-fsanitize-ignore-for-ubsan-feature=${invoker.sanitizer}",'
+    assert flag in sanitizer.read_text()
+    sanitizer.write_text(sanitizer.read_text().replace(flag, ""))
+
 
 # ANGLE ships embedded shader source for systems without an offline Metal
 # compiler. Select that upstream path if the runner lacks the optional component.
