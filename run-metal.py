@@ -5,6 +5,7 @@ import platform
 import re
 import sys
 import shlex
+import shutil
 import subprocess
 import urllib.request
 import zipfile
@@ -12,6 +13,15 @@ import zipfile
 os.chdir("angle")
 def run(*args, **kwargs):
     return subprocess.run(args, check=True, **kwargs)
+
+browser_pair = "--browser-pair" in sys.argv
+if browser_pair:
+    cq_angle = "551e4a3c4a31ae6dadde5334efaf4fe4df27f2bf"
+    # The CQ applied this CL to a newer ANGLE checkout than its Gerrit parent.
+    renderer_patch = subprocess.check_output(["git", "diff", "--binary", "HEAD^", "HEAD", "--", "src/libANGLE"])
+    run("git", "fetch", "--quiet", "--depth=1", "https://chromium.googlesource.com/angle/angle", cq_angle)
+    run("git", "checkout", "--quiet", "--detach", cq_angle)
+    run("git", "apply", "--check", "-", input=renderer_patch)
 
 # Only source modules and the GN build generator. Xcode and ninja are preinstalled.
 modules = [
@@ -29,6 +39,8 @@ run("git", "-C", dest, "fetch", "--depth=1",
     "42e892d96e47b1f6e29844cc705e148ec4856448")
 run("git", "-C", dest, "checkout", "-q", "FETCH_HEAD")
 gn_rev = "0035961837fbcfe875d855744b3eda4fd2eefb43"
+if browser_pair:
+    gn_rev = "ddc6c4ae595393d43b38e62f2e2baa7661af716f"
 arch = {"x86_64": "amd64", "arm64": "arm64"}[platform.machine()]
 url = f"https://chrome-infra-packages.appspot.com/dl/gn/gn/mac-{arch}/+/git_revision:{gn_rev}"
 archive, _ = urllib.request.urlretrieve(url)
@@ -148,6 +160,22 @@ angle_has_histograms=false
 angle_assert_always_on=true
 """
 (out / "args.gn").write_text(args + f'clang_base_path="{bin_dir.parent}"\n')
+if browser_pair:
+    # Release Chromium disables ANGLE assertions. Both builds use the same tools and flags.
+    argfile = out / "args.gn"
+    argfile.write_text(argfile.read_text().replace("angle_assert_always_on=true", "angle_assert_always_on=false"))
+    run(str(gn), "gen", str(out), "--root-target=//:angle")
+    for label in ["control", "ps6"]:
+        if label == "ps6":
+            run("git", "apply", "-", input=renderer_patch)
+        run("ninja", "-C", str(out), "-j4", "libEGL.dylib", "libGLESv2.dylib")
+        destination = Path("../browser-libs") / label
+        destination.mkdir(parents=True, exist_ok=True)
+        for lib in ["libEGL.dylib", "libGLESv2.dylib"]:
+            shutil.copy2(out / lib, destination / lib)
+            run("otool", "-L", str(destination / lib))
+    sys.exit(0)
+
 # Build the original test implementations in a smaller executable.
 Path("src/tests/angle_end2end_tests.gni").write_text("""
 angle_end2end_tests_sources = [

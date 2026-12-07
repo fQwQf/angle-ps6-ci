@@ -1,0 +1,16 @@
+name: Build the upstream Chromium shard's ANGLE pair
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  pair:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: python3 fetch.py && python3 -u run-metal.py --browser-pair
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-libs
+          path: browser-libs/
+          retention-days: 2
