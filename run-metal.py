@@ -103,7 +103,7 @@ runtime.symlink_to(resource, target_is_directory=True)
 compiler_config = Path("build/config/compiler/BUILD.gn")
 config = compiler_config.read_text()
 for flags in [
-    ["-fno-lifetime-dse"], ["-gsimple-template-names"], ["-fdiagnostics-show-inlining-chain"],
+    ["-fno-module-local-hints"], ["-fno-lifetime-dse"], ["-gsimple-template-names"], ["-fdiagnostics-show-inlining-chain"],
     ["-mllvm", "-instcombine-lower-dbg-declare=0"],
     ["-mllvm", "-split-threshold-for-reg-with-hint=0"],
 ]:
