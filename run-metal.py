@@ -39,7 +39,18 @@ gn.chmod(0o755)
 python = Path("third_party/cpython3/host/bin/python3")
 python.parent.mkdir(parents=True, exist_ok=True)
 python.symlink_to(sys.executable)
-Path("build/config/gclient_args.gni").touch()
+# These are the standalone public checkout options consumed by testing/test.gni
+# and angle.gni. This focused checkout does not include OpenCL or Dawn.
+Path("build/config/gclient_args.gni").write_text("""
+generate_location_tags = false
+checkout_angle_cl_deps = false
+checkout_angle_dawn_deps = false
+checkout_angle_internal = false
+checkout_angle_mesa = false
+checkout_angle_partition_alloc = false
+checkout_angle_restricted_traces = false
+checkout_extra_traces = false
+""")
 # Chromium normally provides llvm-prefixed tools; use the runner's Xcode tools.
 bin_dir = Path("out/ci-tools/bin").absolute()
 bin_dir.mkdir(parents=True, exist_ok=True)
@@ -73,7 +84,6 @@ angle_enable_metal=true
 angle_enable_gl=false
 angle_enable_vulkan=false
 angle_build_vulkan_system_info=false
-angle_enable_vulkan_system_info=false
 angle_enable_wgpu=false
 angle_enable_swiftshader=false
 angle_enable_perfetto=false
@@ -93,7 +103,7 @@ angle_end2end_tests_mac_sources = []
 angle_end2end_tests_ios_sources = []
 angle_end2end_tests_win_sources = []
 """)
-run(str(gn), "gen", str(out))
+run(str(gn), "gen", str(out), "--root-target=//src/tests:angle_end2end_tests")
 run("ninja", "-C", str(out), "-j4", "angle_end2end_tests")
 def tests(version, suite, expected):
     cmd = [str(out / "angle_end2end_tests"),
