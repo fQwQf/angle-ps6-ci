@@ -1,0 +1,44 @@
+name: Replay Chromium WebGL2 Metal shard 0 of 20
+on:
+  workflow_dispatch:
+    inputs:
+      pair:
+        description: Completed browser-libs run ID (empty runs the stock snapshot)
+        required: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: sw_vers && uname -m && swift device.swift
+      - if: inputs.pair != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.pair }}
+          name: browser-libs
+          path: browser-libs
+      - name: Set up test runtime
+        run: |
+          python=$(command -v python3.12 || command -v python3.13 || command -v python3)
+          "$python" -m venv "$RUNNER_TEMP/telemetry"
+          "$RUNNER_TEMP/telemetry/bin/pip" install --only-binary=:all: psutil pillow requests websocket-client websockets six protobuf pyobjc-framework-Quartz pyobjc-framework-Cocoa packaging pynose parameterized mock
+      - name: Run Telemetry
+        env:
+          PAIR: ${{ inputs.pair }}
+        run: |
+          if test -n "$PAIR"; then
+            "$RUNNER_TEMP/telemetry/bin/python" -u browser-shard.py control ps6
+          else
+            "$RUNNER_TEMP/telemetry/bin/python" -u browser-shard.py stock
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shard-results
+          path: shard-results/
+          retention-days: 3
