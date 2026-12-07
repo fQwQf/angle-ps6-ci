@@ -2,6 +2,11 @@ name: Replay Chromium WebGL2 Metal shard 0 of 20
 on:
   workflow_dispatch:
     inputs:
+      host:
+        description: Standard hosted ARM Mac image
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-26]
       angle_base:
         description: Optional full upstream ANGLE commit to test with PS6
         type: string
@@ -17,7 +22,7 @@ permissions:
   actions: read
 jobs:
   replay:
-    runs-on: macos-15
+    runs-on: ${{ inputs.host || 'macos-15' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
