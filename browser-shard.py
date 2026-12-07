@@ -62,7 +62,7 @@ def prepare():
             "testing/variations", "testing/test_env.py", "testing/xvfb.py", "testing/test_results",
             "testing/unexpected_passes_common", "build/util", "build/android", "build/fuchsia/test",
             "build/gn_helpers.py", "third_party/test_fonts", "third_party/blink/tools/blinkpy",
-            "tools/metrics", "tools/variations", "tools/valgrind", "tools/json_comment_eater",
+            "build/skia_gold_common", "tools/json_to_struct", "tools/metrics", "tools/variations", "tools/valgrind", "tools/json_comment_eater",
             "tools/mb", "third_party/pyjson5", "third_party/pyyaml", "tools/python"])
         catapult.result()
         webgl.result()

@@ -26,7 +26,7 @@ jobs:
         run: |
           python=$(command -v python3.12 || command -v python3.13 || command -v python3)
           "$python" -m venv "$RUNNER_TEMP/telemetry"
-          "$RUNNER_TEMP/telemetry/bin/pip" install --only-binary=:all: psutil pillow requests websocket-client websockets six protobuf pyobjc-framework-Quartz pyobjc-framework-Cocoa packaging pynose parameterized mock
+          "$RUNNER_TEMP/telemetry/bin/pip" install --only-binary=:all: psutil pillow requests websocket-client websockets six protobuf pyobjc-framework-Quartz pyobjc-framework-Cocoa packaging beautifulsoup4 perfetto pyfakefs parameterized mock
       - name: Run Telemetry
         env:
           PAIR: ${{ inputs.pair }}
