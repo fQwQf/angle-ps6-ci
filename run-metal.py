@@ -120,7 +120,7 @@ out.mkdir(parents=True, exist_ok=True)
 
 args = """
 is_debug=false
-symbol_level=0
+symbol_level=1
 is_component_build=false
 clang_use_chrome_plugins=false
 use_system_xcode=true
@@ -180,4 +180,20 @@ for case in [("ES2", "DrawBaseVertexClientArraysTest", 5),
     except (RuntimeError, subprocess.SubprocessError) as error:
         errors.append(f"{case[1]}: {error}")
 if errors:
+    # Compare identical test code and configuration. Only renderer sources are
+    # switched to their public parent revision in the disposable runner.
+    def diagnose(label):
+        print(f"=== {label}: EGL display and failing test stack ===", flush=True)
+        subprocess.run([sys.executable, "../probe-platform.py", str(out / "libEGL.dylib")],
+                       timeout=60)
+        subprocess.run(["xcrun", "lldb", "--batch", "-o", "run", "-k", "bt",
+                        "--", str(out / "angle_end2end_tests"), "--disable-crash-handler",
+                        "--use-config=ES2_Metal_AlwaysEnableEmulatedMultidrawExtensions",
+                        "--gtest_filter=DrawBaseVertexClientArraysTest.SignedBaseVertex/*"],
+                       timeout=150)
+
+    diagnose("PS6")
+    run("git", "restore", "--source=HEAD^", "--", "src/libANGLE")
+    run("ninja", "-C", str(out), "-j4", "angle_end2end_tests")
+    diagnose("parent renderer, PS6 test source")
     raise SystemExit("\n".join(errors))
