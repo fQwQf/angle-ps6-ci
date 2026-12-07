@@ -73,6 +73,10 @@ def prepare():
                 p.rmdir()
             (ROOT / dirname).rename(p)
         app = chrome.result()
+    # The CQ test isolate excludes unit tests for GPU developer tools.
+    # A full source checkout would make typ discover those unrelated suites.
+    for unit in (SRC / "content/test/gpu").rglob("*_unittest.py"):
+        unit.unlink()
     OUT.mkdir(parents=True, exist_ok=True)
     app.rename(OUT / "Chromium.app")
     run("xattr", "-cr", str(OUT / "Chromium.app"))
@@ -102,11 +106,34 @@ def install(label):
     print(label, folder, expected, flush=True)
     return expected
 
-def observe(stop, seen):
+def observe(stop, seen, log, label):
     # Verify the GPU subprocess actually mapped the libraries in the test app.
+    last_progress = time.monotonic()
+    offset = 0
+    sampled = False
     while not stop.wait(1):
+        if log.exists():
+            with log.open("rb") as stream:
+                stream.seek(offset)
+                recent = stream.read()
+                offset = stream.tell()
+            if re.search(rb"(?m)^\[\d+/\d+\]", recent):
+                last_progress = time.monotonic()
+                sampled = False
+
         procs = subprocess.run(["ps", "-axo", "pid=,command="], text=True, capture_output=True)
-        for line in procs.stdout.splitlines():
+        app_procs = [s for s in procs.stdout.splitlines() if str(OUT / "Chromium.app") in s]
+        if app_procs and not sampled and time.monotonic() - last_progress > 65:
+            sampled = True
+            # Capture stacks while the hang is live, before Telemetry restarts Chrome.
+            for line in app_procs:
+                if "--type=" in line and not any(t in line for t in ["--type=gpu-process", "--type=renderer"]):
+                    continue
+                pid = line.split(None, 1)[0]
+                sample = REPORT / f"{label}-{pid}-{int(time.time())}.sample.txt"
+                subprocess.Popen(["sample", pid, "1", "10", "-file", str(sample)],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for line in app_procs:
             if str(OUT / "Chromium.app") not in line or "--type=gpu-process" not in line:
                 continue
             pid = line.split(None, 1)[0]
@@ -134,7 +161,7 @@ def shard(label):
            "--jobs=2"]
     seen = {}
     stop = threading.Event()
-    thread = threading.Thread(target=observe, args=(stop, seen), daemon=True)
+    thread = threading.Thread(target=observe, args=(stop, seen, log, label), daemon=True)
     thread.start()
     print(label, cmd, flush=True)
     try:
